@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   const { debate_id } = await req.json()
   if (!debate_id) return NextResponse.json({ error: 'Missing debate ID' }, { status: 400 })
 
-  // 1. Lock the debate (Change status to judging)
+  // 1. Lock the debate
   const { data: debate, error: lockError } = await admin
     .from('debates')
     .update({ status: 'judging' })
@@ -72,19 +72,18 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true })
     }
 
-        // Include "replying to" context so the judge can see which point each rebuttal answers
-        const turnsById = new Map((turns || []).map((t: any) => [t.id, t]))
-        const transcript = (turns || [])
-          .map((t: any) => {
-            const who = t.user_id === debate.player_a ? nameA : nameB
-            const original: any = t.reply_to ? turnsById.get(t.reply_to) : null
-            const replyNote = original
-              ? ` (replying to ${original.user_id === debate.player_a ? nameA : nameB}'s message: "${String(original.content).slice(0, 80)}")`
-              : ''
-            return `${who}${replyNote}: ${t.content}`
-          })
-          .join('\n\n')
-     
+    // Include reply context
+    const turnsById = new Map((turns || []).map((t: any) => [t.id, t]))
+    const transcript = (turns || [])
+      .map((t: any) => {
+        const who = t.user_id === debate.player_a ? nameA : nameB
+        const original: any = t.reply_to ? turnsById.get(t.reply_to) : null
+        const replyNote = original
+          ? ` (replying to ${original.user_id === debate.player_a ? nameA : nameB}'s message: "${String(original.content).slice(0, 80)}")`
+          : ''
+        return `${who}${replyNote}: ${t.content}`
+      })
+      .join('\n\n')
 
     const prompt = `You are an impartial debate judge. Judge ONLY the transcript below.
 Topic: ${topic?.title}
@@ -120,27 +119,30 @@ ${transcript}`
       throw new Error("AI returned invalid JSON format")
     }
 
-    // Save judgment with correct type
+    // Save judgment
     await admin.from('judgments').upsert({
       debate_id,
       winner_id: parsed.winner === 'player_a' ? debate.player_a : parsed.winner === 'player_b' ? debate.player_b : null,
       scores: parsed.scores,
       rationale: parsed.rationale,
       model_version: 'openai/gpt-oss-120b',
-      judge_type: 'ai', // <--- FIXED
+      judge_type: 'ai',
     }, { onConflict: 'debate_id' })
 
-    // Award Points (Only for public debates)
-    if (!debate.is_private) {
-      const pointsA = parsed.winner === 'player_a' ? 10 : parsed.winner === 'draw' ? 5 : 3;
-      const pointsB = parsed.winner === 'player_b' ? 10 : parsed.winner === 'draw' ? 5 : 3;
+    // FIX 2: Award Points (Only for public debates, and only if BOTH sent >= 3 messages)
+    const turnsA = turns?.filter(t => t.user_id === debate.player_a).length || 0;
+    const turnsB = turns?.filter(t => t.user_id === debate.player_b).length || 0;
+
+    if (!debate.is_private && turnsA >= 3 && turnsB >= 3) {
+      const ptsA = parsed.winner === 'player_a' ? 10 : parsed.winner === 'draw' ? 5 : 3;
+      const ptsB = parsed.winner === 'player_b' ? 10 : parsed.winner === 'draw' ? 5 : 3;
       
-      // Add points (assuming you have an RPC or just update profiles)
-      // Note: You may need a secure way to increment points, but this is the basic logic
-      const { error: errA } = await admin.rpc('increment_points', { user_id: debate.player_a, amount: pointsA })
-      const { error: errB } = await admin.rpc('increment_points', { user_id: debate.player_b, amount: pointsB })
+      // FIX 1: Standardized RPC names to { uid, amt }
+      const { error: errA } = await admin.rpc('increment_points', { uid: debate.player_a, amt: ptsA })
+      const { error: errB } = await admin.rpc('increment_points', { uid: debate.player_b, amt: ptsB })
       
-      if (errA || errB) console.error("Failed to award points", errA, errB)
+      if (errA) console.error("Failed to award points to Player A:", errA)
+      if (errB) console.error("Failed to award points to Player B:", errB)
     }
 
     // Mark as completed
@@ -149,7 +151,7 @@ ${transcript}`
     return NextResponse.json({ success: true })
   } catch (error: any) {
     console.error("🚨 AI JUDGE FAILED:", error)
-    await admin.from('debates').update({ status: 'live' }).eq('id', debate_id)
+    // FIX 8: If AI fails, keep it in judging so a retry can happen, don't reset to live
     return NextResponse.json({ error: error.message || 'AI failed to judge' }, { status: 500 })
   }
 }
