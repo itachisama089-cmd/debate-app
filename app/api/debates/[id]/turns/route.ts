@@ -5,29 +5,21 @@ export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  // Next.js 15 requires awaiting params
   const { id: debateId } = await params
   const supabase = await createServerClient()
 
-  // 1. Get the current user
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  // 2. Get the request body
   const body = await req.json()
-  const { content, image_url } = body
+  const { content, image_url, reply_to } = body
 
-  // 3. Validate the payload
   if (!content && !image_url) {
-    return NextResponse.json(
-      { error: 'Missing content or image' },
-      { status: 400 }
-    )
+    return NextResponse.json({ error: 'Missing content or image' }, { status: 400 })
   }
 
-  // 4. SECURITY CHECK: Make sure the debate is active and the user is a player
   const { data: debate, error: debateError } = await supabase
     .from('debates')
     .select('player_a, player_b, status')
@@ -46,7 +38,20 @@ export async function POST(
     return NextResponse.json({ error: 'Only players can send messages' }, { status: 403 })
   }
 
-  // 5. Insert the new turn into the database
+  let replyTo: string | null = null
+  if (reply_to) {
+    const { data: target } = await supabase
+      .from('turns')
+      .select('id')
+      .eq('id', reply_to)
+      .eq('debate_id', debateId)
+      .maybeSingle()
+    if (!target) {
+      return NextResponse.json({ error: 'The message you are replying to was not found' }, { status: 400 })
+    }
+    replyTo = target.id
+  }
+
   const { data, error } = await supabase
     .from('turns')
     .insert({
@@ -54,6 +59,7 @@ export async function POST(
       user_id: user.id,
       content: content || '',
       image_url: image_url || null,
+      reply_to: replyTo,
     })
     .select()
     .single()

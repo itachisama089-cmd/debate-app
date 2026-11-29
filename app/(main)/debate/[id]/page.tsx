@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState, useRef } from 'react'
 import { supabase } from '@/lib/supabase/client'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
-import { Send, Scale, Clock, CheckCircle, Loader2, Image as ImageIcon, X, Gavel, UserCheck, Copy } from 'lucide-react'
+import { Send, Scale, Clock, CheckCircle, Loader2, Image as ImageIcon, X, Gavel, UserCheck, Copy, Reply } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 
 function DebateRoomContent() {
@@ -26,6 +26,9 @@ function DebateRoomContent() {
   
   // Chat State
   const [message, setMessage] = useState('')
+  const [replyingTo, setReplyingTo] = useState<any>(null)
+  const [highlightId, setHighlightId] = useState<string | null>(null)
+  const messageInputRef = useRef<HTMLInputElement>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   
   // Image Upload State
@@ -111,7 +114,6 @@ function DebateRoomContent() {
     return () => clearInterval(interval)
   }, [debate?.deadline, debate?.status, debateId])
 
-  // NEW: Waiting for an invited human judge to accept: countdown, then the AI takes over
   const [waitLeft, setWaitLeft] = useState<number | null>(null)
   const autoForcedRef = useRef(false)
   
@@ -134,6 +136,18 @@ function DebateRoomContent() {
   }, [debate?.status, debate?.judge_wait_until, debate?.judge_id, userId, debateId, debate?.player_a, debate?.player_b])
 
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [turns])
+
+  const getTurnPreview = (t: any) => {
+    if (t.image_url && (!t.content || t.content === '[Image sent]')) return '📷 Image'
+    const text = (t.content || '').trim()
+    return text.length > 90 ? text.slice(0, 90) + '…' : text
+  }
+
+  const scrollToTurn = (turnId: string) => {
+    document.getElementById(`turn-${turnId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setHighlightId(turnId)
+    setTimeout(() => setHighlightId(null), 1600)
+  }
 
   const copyToClipboard = (text: string, label: string) => {
     navigator.clipboard.writeText(text)
@@ -178,11 +192,12 @@ function DebateRoomContent() {
         headers: { 'Content-Type': 'application/json' }, 
         body: JSON.stringify({ 
           content: message || "[Image sent]", 
-          image_url: uploadedImageUrl
+          image_url: uploadedImageUrl,
+          reply_to: replyingTo?.id || null
         }) 
       })
       
-      if (res.ok) { setMessage(''); clearImage() } 
+      if (res.ok) { setMessage(''); clearImage(); setReplyingTo(null) } 
       else { const errorData = await res.json(); alert(`Error: ${errorData.error}`) }
     } catch (error: any) { alert(error.message); setIsUploading(false) } 
     finally { setIsSubmitting(false) }
@@ -342,7 +357,7 @@ function DebateRoomContent() {
           </div>
         </div>
 
-        {/* NEW: Judge invitation banner shown to the invited judge */}
+        {/* Judge invitation banner */}
         {isSpectator && isJudgeInvite && !debate.judge_id && (debate.status === 'live' || (debate.status === 'judging' && debate.judge_wait_until)) && (
           <div className="p-4 bg-[var(--color-gold)]/10 border-b border-[var(--color-gold)]/40 flex flex-col sm:flex-row items-center justify-between gap-3">
             <p className="text-[var(--color-gold)] font-medium flex items-center gap-2"><Gavel size={18} /> You have been invited to judge this debate.</p>
@@ -367,18 +382,53 @@ function DebateRoomContent() {
                   </div>
                 )}
 
-                <div className={`max-w-[80%] p-4 rounded-2xl ${
-                  isMe 
-                    ? 'bg-[var(--color-gold)] text-[var(--color-bg)] rounded-tr-sm font-medium' 
-                    : 'bg-[var(--color-surface-raised)] text-[var(--color-text)] rounded-tl-sm border border-[var(--color-border)]'
-                }`}>
-                  {!isMe && <p className="text-xs font-semibold mb-1 opacity-70">{username}</p>}
-                  
-                  {turn.image_url && (
-                    <img src={turn.image_url} alt="Attachment" className="max-w-full rounded-lg mb-2 border border-black/20" />
-                  )}
-                  {turn.content !== "[Image sent]" && (
-                    <p className="text-sm whitespace-pre-wrap">{turn.content}</p>
+                <div className={`max-w-[80%] flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
+                  <div id={`turn-${turn.id}`} className={`p-4 rounded-2xl transition-shadow ${
+                    isMe 
+                      ? 'bg-[var(--color-gold)] text-[var(--color-bg)] rounded-tr-sm font-medium' 
+                      : 'bg-[var(--color-surface-raised)] text-[var(--color-text)] rounded-tl-sm border border-[var(--color-border)]'
+                  } ${highlightId === turn.id ? 'ring-2 ring-[var(--color-gold)] ring-offset-2 ring-offset-[var(--color-bg)]' : ''}`}>
+                    {!isMe && <p className="text-xs font-semibold mb-1 opacity-70">{username}</p>}
+
+                    {turn.reply_to && (() => {
+                      const original = turns.find((t) => t.id === turn.reply_to)
+                      const originalName = original
+                        ? (profiles[original.user_id]?.username || (original.user_id === debate.player_a ? (topic?.side_a_label || 'Player A') : (topic?.side_b_label || 'Player B')))
+                        : null
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => original && scrollToTurn(original.id)}
+                          className={`block w-full text-left mb-2 px-3 py-2 rounded-lg border-l-4 text-xs ${isMe ? 'bg-black/10 border-[var(--color-bg)]/60' : 'bg-black/20 border-[var(--color-gold)]'}`}
+                        >
+                          {original ? (
+                            <>
+                              <span className="font-semibold block">{originalName}</span>
+                              <span className="opacity-80 line-clamp-2">{getTurnPreview(original)}</span>
+                            </>
+                          ) : (
+                            <span className="opacity-70">Original message unavailable</span>
+                          )}
+                        </button>
+                      )
+                    })()}
+                    
+                    {turn.image_url && (
+                      <img src={turn.image_url} alt="Attachment" className="max-w-full rounded-lg mb-2 border border-black/20" />
+                    )}
+                    {turn.content !== "[Image sent]" && (
+                      <p className="text-sm whitespace-pre-wrap">{turn.content}</p>
+                    )}
+                  </div>
+
+                  {canChat && (isPlayerA || isPlayerB) && !myDoneStatus && (
+                    <button
+                      type="button"
+                      onClick={() => { setReplyingTo(turn); messageInputRef.current?.focus() }}
+                      className="mt-1 flex items-center gap-1 text-xs text-[var(--color-text-muted)] hover:text-[var(--color-gold)] transition-colors px-1"
+                    >
+                      <Reply size={14} /> Reply
+                    </button>
                   )}
                 </div>
 
@@ -405,7 +455,6 @@ function DebateRoomContent() {
                     <code className="text-xs bg-[var(--color-bg)] p-2 rounded border border-[var(--color-border)] w-full sm:max-w-[200px] truncate text-[var(--color-text-muted)]">
                       {currentUrl}?role=judge
                     </code>
-                    {/* UPDATED: Also records the invite in the DB */}
                     <Button size="sm" onClick={() => { copyToClipboard(`${currentUrl}?role=judge`, "Judge invite"); fetch(`/api/debates/${debateId}/invite-judge`, { method: 'POST' }).catch(() => {}) }} className="w-full sm:w-auto flex items-center gap-2">
                       <Copy size={16} /> Copy Link
                     </Button>
@@ -420,6 +469,19 @@ function DebateRoomContent() {
                   </div>
                 ) : canChat ? (
                   <div className="flex flex-col gap-2 w-full">
+                    {/* Replying To bar */}
+                    {replyingTo && (
+                      <div className="flex items-start justify-between gap-2 px-3 py-2 rounded-lg bg-[var(--color-surface-raised)] border-l-4 border-[var(--color-gold)]">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[var(--color-gold)]">
+                            Replying to {profiles[replyingTo.user_id]?.username || (replyingTo.user_id === debate.player_a ? (topic?.side_a_label || 'Player A') : (topic?.side_b_label || 'Player B'))}
+                          </p>
+                          <p className="text-xs text-[var(--color-text-muted)] truncate">{getTurnPreview(replyingTo)}</p>
+                        </div>
+                        <button type="button" onClick={() => setReplyingTo(null)} className="text-[var(--color-text-muted)] hover:text-[var(--color-text)] shrink-0"><X size={16} /></button>
+                      </div>
+                    )}
+
                     {imagePreview && (
                       <div className="relative inline-block w-32">
                         <img src={imagePreview} alt="Preview" className="rounded-lg border border-[var(--color-border)]" />
@@ -432,7 +494,15 @@ function DebateRoomContent() {
                         <ImageIcon size={20} />
                       </button>
                       
-                      <input type="text" value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Type your argument..." className="flex-1 min-w-0 bg-[var(--color-surface-raised)] text-[var(--color-text)] border border-[var(--color-border)] rounded-xl px-3 sm:px-4 py-3 focus:outline-none focus:border-[var(--color-gold)]" disabled={isSubmitting || isUploading} />
+                      <input 
+                        type="text" 
+                        ref={messageInputRef}
+                        value={message} 
+                        onChange={(e) => setMessage(e.target.value)} 
+                        placeholder={replyingTo ? "Type your reply..." : "Type your argument..."} 
+                        className="flex-1 min-w-0 bg-[var(--color-surface-raised)] text-[var(--color-text)] border border-[var(--color-border)] rounded-xl px-3 sm:px-4 py-3 focus:outline-none focus:border-[var(--color-gold)]" 
+                        disabled={isSubmitting || isUploading} 
+                      />
                       
                       <button type="submit" disabled={isSubmitting || isUploading || (!message.trim() && !selectedImage)} className="bg-[var(--color-gold)] hover:bg-[var(--color-gold-hover)] text-[var(--color-bg)] px-3 sm:px-6 rounded-xl flex items-center justify-center disabled:opacity-50 shrink-0 transition-colors">
                         {isSubmitting || isUploading ? <Loader2 size={20} className="animate-spin" /> : <Send size={20} />}
@@ -488,7 +558,6 @@ function DebateRoomContent() {
                 </Button>
               </form>
             ) : (
-              /* NEW: Smart waiting screen (Human Assigned vs Judge Invited vs AI working) */
               <div className="text-center p-6 bg-[var(--color-surface-raised)] rounded-xl border border-[var(--color-gold)]/50 text-[var(--color-gold)] flex flex-col items-center gap-4">
                 {debate.judge_id ? (
                   <>

@@ -72,9 +72,19 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true })
     }
 
-    const transcript = (turns || [])
-      .map(t => `${t.user_id === debate.player_a ? nameA : nameB}: ${t.content}`)
-      .join('\n\n')
+        // Include "replying to" context so the judge can see which point each rebuttal answers
+        const turnsById = new Map((turns || []).map((t: any) => [t.id, t]))
+        const transcript = (turns || [])
+          .map((t: any) => {
+            const who = t.user_id === debate.player_a ? nameA : nameB
+            const original: any = t.reply_to ? turnsById.get(t.reply_to) : null
+            const replyNote = original
+              ? ` (replying to ${original.user_id === debate.player_a ? nameA : nameB}'s message: "${String(original.content).slice(0, 80)}")`
+              : ''
+            return `${who}${replyNote}: ${t.content}`
+          })
+          .join('\n\n')
+     
 
     const prompt = `You are an impartial debate judge. Judge ONLY the transcript below.
 Topic: ${topic?.title}
