@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState, useRef } from 'react'
 import { supabase } from '@/lib/supabase/client'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
-import { Send, Scale, Clock, CheckCircle, Loader2, Image as ImageIcon, X, Gavel, UserCheck, Copy, Reply } from 'lucide-react'
+import { Send, Scale, Clock, CheckCircle, Loader2, Image as ImageIcon, X, Gavel, UserCheck, Copy, Reply, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 
 function DebateRoomContent() {
@@ -244,6 +244,11 @@ function DebateRoomContent() {
     router.push('/topics')
   }
 
+  const handleRetryAI = async () => {
+    if (!window.confirm("Retry AI Judging?")) return
+    await fetch(`/api/debates/${debateId}/force-judge`, { method: 'POST' })
+  }
+
   if (loading) return <div className="p-8 text-center text-[var(--color-text)] min-h-screen bg-[var(--color-bg)]">Loading room...</div>
   if (!debate) return <div className="p-8 text-center text-[var(--color-con)] min-h-screen bg-[var(--color-bg)]">Debate not found.</div>
 
@@ -312,6 +317,11 @@ function DebateRoomContent() {
     const iWon = (isPlayerA && judgment.winner_id === debate.player_a) || (isPlayerB && judgment.winner_id === debate.player_b)
     const isDraw = judgment.winner_id === null
     
+    // Check if points were withheld due to lack of substantive messages
+    const validTurnsA = turns.filter(t => t.user_id === debate.player_a && t.content?.trim().length >= 15).length
+    const validTurnsB = turns.filter(t => t.user_id === debate.player_b && t.content?.trim().length >= 15).length
+    const pointsWithheld = !debate.is_private && (validTurnsA < 3 || validTurnsB < 3)
+    
     return (
       <div className="min-h-screen bg-[var(--color-bg)] p-8 flex flex-col items-center justify-center text-[var(--color-text)]">
         <div className="max-w-2xl w-full bg-[var(--color-surface)] p-8 rounded-xl border border-[var(--color-border)] shadow-2xl">
@@ -324,6 +334,14 @@ function DebateRoomContent() {
             <h2 className={`text-2xl font-bold mb-2 ${isDraw ? 'text-[var(--color-text)]' : iWon ? 'text-[var(--color-pro)]' : 'text-[var(--color-con)]'}`}>
               {isDraw ? "It's a Draw / Void!" : iWon ? "You Won! 🏆" : "You Lost"}
             </h2>
+
+            {/* NEW: Show a note if points were withheld */}
+            {pointsWithheld && (
+              <p className="text-[var(--color-con)] text-sm font-bold mb-4 bg-[var(--color-con)]/10 p-2 rounded-lg border border-[var(--color-con)]/20">
+                No points awarded: Each player needed at least 3 substantive messages.
+              </p>
+            )}
+
             <p className="text-[var(--color-text)] text-sm whitespace-pre-wrap">{judgment.rationale}</p>
           </div>
           <Button onClick={() => router.push('/topics')} className="w-full">Back to Topics</Button>
@@ -588,7 +606,19 @@ function DebateRoomContent() {
                     )}
                   </>
                 ) : (
-                  <p className="animate-pulse">The AI judge is reviewing the arguments...</p>
+                  <>
+                    <p className="animate-pulse">The AI judge is reviewing the arguments...</p>
+                    {/* NEW: Allow retrying if the AI crashes */}
+                    {(isPlayerA || isPlayerB) && (
+                      <Button 
+                        variant="secondary"
+                        onClick={handleRetryAI}
+                        className="mt-2 flex items-center gap-2"
+                      >
+                        <RefreshCw size={16} /> Retry AI Judge
+                      </Button>
+                    )}
+                  </>
                 )}
               </div>
             )

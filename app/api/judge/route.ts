@@ -17,17 +17,18 @@ export async function POST(req: Request) {
   const { debate_id } = await req.json()
   if (!debate_id) return NextResponse.json({ error: 'Missing debate ID' }, { status: 400 })
 
-  // 1. Lock the debate
+  // 1. Lock the debate (Allow if it's live OR if it's stuck in judging without a human judge)
   const { data: debate, error: lockError } = await admin
     .from('debates')
     .update({ status: 'judging' })
     .eq('id', debate_id)
-    .eq('status', 'live')
+    .is('judge_id', null) // No human judge assigned
+    .in('status', ['live', 'judging']) // Allow retry from judging state
     .select()
     .single()
 
   if (lockError || !debate) {
-    return NextResponse.json({ error: 'Debate is not live or already judging' }, { status: 400 })
+    return NextResponse.json({ error: 'Debate is not eligible for AI judging' }, { status: 400 })
   }
 
   try {
@@ -50,8 +51,11 @@ export async function POST(req: Request) {
       .eq('debate_id', debate_id)
       .order('created_at', { ascending: true })
 
-    // Check for empty debate
-    const hasValidTurns = turns && turns.some(t => t.content && t.content.trim() !== '' && t.content !== '[Image sent]')
+    // FIX 4: Require substantive messages (at least 15 characters)
+    const validTurnsA = turns?.filter(t => t.user_id === debate.player_a && t.content && t.content.trim().length >= 15).length || 0;
+    const validTurnsB = turns?.filter(t => t.user_id === debate.player_b && t.content && t.content.trim().length >= 15).length || 0;
+
+    const hasValidTurns = (validTurnsA > 0 || validTurnsB > 0); // Need at least some text to judge
     
     if (!hasValidTurns) {
       const nullScores = {
@@ -63,7 +67,7 @@ export async function POST(req: Request) {
         debate_id,
         winner_id: null,
         scores: nullScores,
-        rationale: "This debate is null and void. Neither participant submitted any arguments or write-ups.",
+        rationale: "This debate is null and void. Neither participant submitted substantive arguments.",
         model_version: 'system-null-void',
         judge_type: 'ai',
       }, { onConflict: 'debate_id' })
@@ -72,7 +76,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true })
     }
 
-    // Include reply context
     const turnsById = new Map((turns || []).map((t: any) => [t.id, t]))
     const transcript = (turns || [])
       .map((t: any) => {
@@ -119,7 +122,6 @@ ${transcript}`
       throw new Error("AI returned invalid JSON format")
     }
 
-    // Save judgment
     await admin.from('judgments').upsert({
       debate_id,
       winner_id: parsed.winner === 'player_a' ? debate.player_a : parsed.winner === 'player_b' ? debate.player_b : null,
@@ -129,29 +131,21 @@ ${transcript}`
       judge_type: 'ai',
     }, { onConflict: 'debate_id' })
 
-    // FIX 2: Award Points (Only for public debates, and only if BOTH sent >= 3 messages)
-    const turnsA = turns?.filter(t => t.user_id === debate.player_a).length || 0;
-    const turnsB = turns?.filter(t => t.user_id === debate.player_b).length || 0;
-
-    if (!debate.is_private && turnsA >= 3 && turnsB >= 3) {
+    // FIX 4: Award Points (Require 3+ substantive messages from BOTH players)
+    if (!debate.is_private && validTurnsA >= 3 && validTurnsB >= 3) {
       const ptsA = parsed.winner === 'player_a' ? 10 : parsed.winner === 'draw' ? 5 : 3;
       const ptsB = parsed.winner === 'player_b' ? 10 : parsed.winner === 'draw' ? 5 : 3;
       
-      // FIX 1: Standardized RPC names to { uid, amt }
-      const { error: errA } = await admin.rpc('increment_points', { uid: debate.player_a, amt: ptsA })
-      const { error: errB } = await admin.rpc('increment_points', { uid: debate.player_b, amt: ptsB })
-      
-      if (errA) console.error("Failed to award points to Player A:", errA)
-      if (errB) console.error("Failed to award points to Player B:", errB)
+      await admin.rpc('increment_points', { uid: debate.player_a, amt: ptsA })
+      await admin.rpc('increment_points', { uid: debate.player_b, amt: ptsB })
     }
 
-    // Mark as completed
     await admin.from('debates').update({ status: 'completed' }).eq('id', debate_id)
 
     return NextResponse.json({ success: true })
   } catch (error: any) {
     console.error("🚨 AI JUDGE FAILED:", error)
-    // FIX 8: If AI fails, keep it in judging so a retry can happen, don't reset to live
+    // We DO NOT reset to 'live' here. The retry logic will handle it.
     return NextResponse.json({ error: error.message || 'AI failed to judge' }, { status: 500 })
   }
 }

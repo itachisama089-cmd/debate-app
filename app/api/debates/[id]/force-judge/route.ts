@@ -12,16 +12,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { data: debate } = await admin.from('debates').select('*').eq('id', id).single()
   if (!debate) return NextResponse.json({ error: 'Debate not found' }, { status: 404 })
 
+  // Only players can do this
   if (debate.player_a !== user.id && debate.player_b !== user.id) {
     return NextResponse.json({ error: 'Only the players can do this' }, { status: 403 })
   }
 
+  // Allow if there's an assigned human judge (kick them) OR if AI is stuck
   const { data: reset } = await admin
     .from('debates')
     .update({ judge_id: null, judge_wait_until: null, status: 'live' })
     .eq('id', id)
     .eq('status', 'judging')
-    .not('judge_wait_until', 'is', null)
     .select('id')
 
   if (!reset || reset.length === 0) {
