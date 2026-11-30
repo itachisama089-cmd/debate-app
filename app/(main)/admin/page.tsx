@@ -25,20 +25,42 @@ export default function AdminPage() {
         .single()
 
       if (!profile?.is_admin) {
-        // If not admin, kick them out
         router.push('/dashboard')
         return
       }
 
       setIsAdmin(true)
 
-      // Fetch complaints and join with user profiles to get usernames
-      const { data: complaintsData } = await supabase()
+      // 1. Fetch the complaints
+      const { data: complaintsData, error } = await supabase()
         .from('complaints')
-        .select('*, profiles(username)')
+        .select('*')
         .order('created_at', { ascending: false })
 
-      if (complaintsData) setComplaints(complaintsData)
+      if (error) {
+        console.error("Error fetching complaints:", error)
+      }
+
+      if (complaintsData) {
+        // 2. Fetch the usernames for those complaints
+        const userIds = [...new Set(complaintsData.map(c => c.user_id))]
+        const { data: profilesData } = await supabase()
+          .from('profiles')
+          .select('id, username')
+          .in('id', userIds)
+
+        // 3. Attach usernames to complaints
+        const profileMap: Record<string, string> = {}
+        profilesData?.forEach(p => { profileMap[p.id] = p.username })
+
+        const enrichedComplaints = complaintsData.map(c => ({
+          ...c,
+          username: profileMap[c.user_id] || 'Unknown User'
+        }))
+
+        setComplaints(enrichedComplaints)
+      }
+      
       setLoading(false)
     }
 
@@ -78,7 +100,7 @@ export default function AdminPage() {
                   <div>
                     <h3 className="text-lg font-bold text-[#F2EFE6]">{complaint.subject}</h3>
                     <p className="text-sm text-[#9A968A]">
-                      From: <span className="text-[#D4AF37]">{complaint.profiles?.username || 'Unknown User'}</span> • {new Date(complaint.created_at).toLocaleString()}
+                      From: <span className="text-[#D4AF37]">{complaint.username}</span> • {new Date(complaint.created_at).toLocaleString()}
                     </p>
                   </div>
                   <span className={`px-3 py-1 rounded-full text-xs font-bold ${complaint.status === 'pending' ? 'bg-yellow-500/10 text-yellow-500 border border-yellow-500/20' : 'bg-green-500/10 text-green-500 border border-green-500/20'}`}>
