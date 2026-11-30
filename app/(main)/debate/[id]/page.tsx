@@ -28,7 +28,8 @@ function DebateRoomContent() {
   const [message, setMessage] = useState('')
   const [replyingTo, setReplyingTo] = useState<any>(null)
   const [highlightId, setHighlightId] = useState<string | null>(null)
-  const messageInputRef = useRef<HTMLInputElement>(null)
+  // UPDATED: Changed from HTMLInputElement to HTMLTextAreaElement
+  const messageInputRef = useRef<HTMLTextAreaElement>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   
   // Image Upload State
@@ -135,6 +136,14 @@ function DebateRoomContent() {
     return () => clearInterval(t)
   }, [debate?.status, debate?.judge_wait_until, debate?.judge_id, userId, debateId, debate?.player_a, debate?.player_b])
 
+  // NEW: Let the message box grow as people write paragraphs
+  useEffect(() => {
+    const el = messageInputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = Math.min(el.scrollHeight, 160) + 'px'
+  }, [message])
+
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [turns])
 
   const getTurnPreview = (t: any) => {
@@ -191,7 +200,8 @@ function DebateRoomContent() {
         method: 'POST', 
         headers: { 'Content-Type': 'application/json' }, 
         body: JSON.stringify({ 
-          content: message || "[Image sent]", 
+          // NEW: Tidy up extra blank lines before sending
+          content: message.replace(/\n{3,}/g, "\n\n").trim() || "[Image sent]", 
           image_url: uploadedImageUrl,
           reply_to: replyingTo?.id || null
         }) 
@@ -317,7 +327,6 @@ function DebateRoomContent() {
     const iWon = (isPlayerA && judgment.winner_id === debate.player_a) || (isPlayerB && judgment.winner_id === debate.player_b)
     const isDraw = judgment.winner_id === null
     
-    // Check if points were withheld due to lack of substantive messages
     const validTurnsA = turns.filter(t => t.user_id === debate.player_a && t.content?.trim().length >= 15).length
     const validTurnsB = turns.filter(t => t.user_id === debate.player_b && t.content?.trim().length >= 15).length
     const pointsWithheld = !debate.is_private && (validTurnsA < 3 || validTurnsB < 3)
@@ -335,7 +344,6 @@ function DebateRoomContent() {
               {isDraw ? "It's a Draw / Void!" : iWon ? "You Won! 🏆" : "You Lost"}
             </h2>
 
-            {/* NEW: Show a note if points were withheld */}
             {pointsWithheld && (
               <p className="text-[var(--color-con)] text-sm font-bold mb-4 bg-[var(--color-con)]/10 p-2 rounded-lg border border-[var(--color-con)]/20">
                 No points awarded: Each player needed at least 3 substantive messages.
@@ -506,26 +514,41 @@ function DebateRoomContent() {
                         <button onClick={clearImage} className="absolute -top-2 -right-2 bg-[var(--color-con)] text-white rounded-full p-1 shadow-lg"><X size={14} /></button>
                       </div>
                     )}
-                    <form onSubmit={handleSendMessage} className="flex gap-2 w-full">
+                    
+                    {/* NEW: items-end aligns buttons to the bottom of the growing textarea */}
+                    <form onSubmit={handleSendMessage} className="flex gap-2 w-full items-end">
                       <input type="file" accept="image/*" ref={fileInputRef} onChange={handleImageSelect} className="hidden" />
-                      <button type="button" onClick={() => fileInputRef.current?.click()} className="bg-[var(--color-surface-raised)] border border-[var(--color-border)] hover:border-[var(--color-gold)] text-[var(--color-text-muted)] hover:text-[var(--color-gold)] px-3 sm:px-4 rounded-xl flex items-center justify-center shrink-0 transition-colors">
+                      
+                      {/* NEW: h-[50px] matches the one-line textarea height */}
+                      <button type="button" onClick={() => fileInputRef.current?.click()} className="h-[50px] bg-[var(--color-surface-raised)] border border-[var(--color-border)] hover:border-[var(--color-gold)] text-[var(--color-text-muted)] hover:text-[var(--color-gold)] px-3 sm:px-4 rounded-xl flex items-center justify-center shrink-0 transition-colors">
                         <ImageIcon size={20} />
                       </button>
                       
-                      <input 
-                        type="text" 
+                      {/* NEW: Replaced input with an auto-growing textarea */}
+                      <textarea
                         ref={messageInputRef}
-                        value={message} 
-                        onChange={(e) => setMessage(e.target.value)} 
-                        placeholder={replyingTo ? "Type your reply..." : "Type your argument..."} 
-                        className="flex-1 min-w-0 bg-[var(--color-surface-raised)] text-[var(--color-text)] border border-[var(--color-border)] rounded-xl px-3 sm:px-4 py-3 focus:outline-none focus:border-[var(--color-gold)]" 
-                        disabled={isSubmitting || isUploading} 
+                        rows={1}
+                        value={message}
+                        onChange={(e) => setMessage(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey && !window.matchMedia('(pointer: coarse)').matches) {
+                            e.preventDefault()
+                            if (!isSubmitting && !isUploading && (message.trim() || selectedImage)) e.currentTarget.form?.requestSubmit()
+                          }
+                        }}
+                        maxLength={2000}
+                        placeholder={replyingTo ? "Type your reply..." : "Type your argument..."}
+                        className="flex-1 min-w-0 resize-none max-h-40 overflow-y-auto leading-6 bg-[var(--color-surface-raised)] text-[var(--color-text)] border border-[var(--color-border)] rounded-xl px-3 sm:px-4 py-3 focus:outline-none focus:border-[var(--color-gold)]"
+                        disabled={isSubmitting || isUploading}
                       />
                       
-                      <button type="submit" disabled={isSubmitting || isUploading || (!message.trim() && !selectedImage)} className="bg-[var(--color-gold)] hover:bg-[var(--color-gold-hover)] text-[var(--color-bg)] px-3 sm:px-6 rounded-xl flex items-center justify-center disabled:opacity-50 shrink-0 transition-colors">
+                      {/* NEW: h-[50px] matches the one-line textarea height */}
+                      <button type="submit" disabled={isSubmitting || isUploading || (!message.trim() && !selectedImage)} className="h-[50px] bg-[var(--color-gold)] hover:bg-[var(--color-gold-hover)] text-[var(--color-bg)] px-3 sm:px-6 rounded-xl flex items-center justify-center disabled:opacity-50 shrink-0 transition-colors">
                         {isSubmitting || isUploading ? <Loader2 size={20} className="animate-spin" /> : <Send size={20} />}
                       </button>
-                      <button type="button" onClick={handleDone} disabled={isSubmitting || isUploading} className="bg-transparent border-2 border-[var(--color-gold)] text-[var(--color-gold)] hover:bg-[var(--color-gold)] hover:text-[var(--color-bg)] font-bold px-3 sm:px-6 rounded-xl transition-colors disabled:opacity-50 shrink-0">
+                      
+                      {/* NEW: h-[50px] matches the one-line textarea height */}
+                      <button type="button" onClick={handleDone} disabled={isSubmitting || isUploading} className="h-[50px] bg-transparent border-2 border-[var(--color-gold)] text-[var(--color-gold)] hover:bg-[var(--color-gold)] hover:text-[var(--color-bg)] font-bold px-3 sm:px-6 rounded-xl transition-colors disabled:opacity-50 shrink-0">
                         Done
                       </button>
                     </form>
@@ -608,7 +631,6 @@ function DebateRoomContent() {
                 ) : (
                   <>
                     <p className="animate-pulse">The AI judge is reviewing the arguments...</p>
-                    {/* NEW: Allow retrying if the AI crashes */}
                     {(isPlayerA || isPlayerB) && (
                       <Button 
                         variant="secondary"
