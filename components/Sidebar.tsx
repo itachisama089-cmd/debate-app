@@ -75,11 +75,26 @@ export default function Sidebar() {
         </nav>
       </div>
 
-      {/* Bottom Card */}
-      <div className="bg-gradient-to-br from-[#1C1C1F] to-[#0B0B0C] p-6 rounded-2xl border border-[#2A2A2E] text-center">
-        <Trophy className="text-[#D4AF37] mx-auto mb-3" size={32} />
-        <p className="text-[#F2EFE6] font-bold mb-1">Speak. Argue.</p>
-        <p className="text-[#D4AF37] font-bold">Be Heard.</p>
+      <div className="space-y-4">
+        {/* Legal & Info Links (Required for AdSense) */}
+        <div className="flex flex-wrap justify-center gap-x-4 gap-y-2 px-2">
+          <Link href="/about" className="text-xs text-[#9A968A] hover:text-[#D4AF37] transition-colors">
+            About
+          </Link>
+          <Link href="/privacy" className="text-xs text-[#9A968A] hover:text-[#D4AF37] transition-colors">
+            Privacy
+          </Link>
+          <Link href="/contact" className="text-xs text-[#9A968A] hover:text-[#D4AF37] transition-colors">
+            Contact
+          </Link>
+        </div>
+
+        {/* Bottom Card */}
+        <div className="bg-gradient-to-br from-[#1C1C1F] to-[#0B0B0C] p-6 rounded-2xl border border-[#2A2A2E] text-center">
+          <Trophy className="text-[#D4AF37] mx-auto mb-3" size={32} />
+          <p className="text-[#F2EFE6] font-bold mb-1">Speak. Argue.</p>
+          <p className="text-[#D4AF37] font-bold">Be Heard.</p>
+        </div>
       </div>
     </div>
   )
