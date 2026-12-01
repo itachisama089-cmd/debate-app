@@ -6,7 +6,7 @@ export default function ContactPage() {
           <p>We'd love to hear from you! Whether you have feedback, a bug report, or a business inquiry, feel free to reach out.</p>
           <p>You can also use the "Support / Complaints" section on your Profile page to submit issues directly to our admin team.</p>
           <p className="font-bold mt-4 text-[var(--color-text)]">Email Support:</p>
-          <p>itachisama089@gmail.com <em>(Replace this with your actual email address)</em></p>
+          <p>itachisama089@gmail.com <em></em></p>
         </div>
       </div>
     )

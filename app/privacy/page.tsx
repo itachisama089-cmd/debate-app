@@ -26,7 +26,7 @@ export default function PrivacyPolicy() {
           <p>You have the right to request the deletion of your account and all associated data at any time. Please contact us to initiate this process.</p>
 
           <h2 className="text-xl font-bold text-[var(--color-text)]">5. Contact Us</h2>
-          <p>If you have any questions about this Privacy Policy, please contact us at support@parleyapp.com.</p>
+          <p>If you have any questions about this Privacy Policy, please contact us at itachisama089@gmail.com.</p>
         </div>
       </div>
     </div>
