@@ -26,7 +26,7 @@ export default function LoginPage() {
 
     if (isSignUp) {
       // FIXED: removed the () after supabase
-      const { error } = await supabase.auth.signUp({ 
+      const { error } = await supabase().auth.signUp({ 
         email, 
         password,
         options: { captchaToken } 
@@ -38,7 +38,7 @@ export default function LoginPage() {
       }
     } else {
       // FIXED: removed the () after supabase
-      const { error } = await supabase.auth.signInWithPassword({ 
+      const { error } = await supabase.auth().signInWithPassword({ 
         email, 
         password,
         options: { captchaToken } 
