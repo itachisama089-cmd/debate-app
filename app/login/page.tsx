@@ -5,7 +5,6 @@ import { supabase } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
 import { Mail, Lock, Eye, EyeOff, ArrowRight, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
-// 1. Import the Turnstile component
 import { Turnstile } from '@marsidev/react-turnstile' 
 
 export default function LoginPage() {
@@ -16,7 +15,6 @@ export default function LoginPage() {
   const [isSignUp, setIsSignUp] = useState(false)
   const [error, setError] = useState('')
   
-  // 2. Add state to hold the CAPTCHA token
   const [captchaToken, setCaptchaToken] = useState<string | undefined>(undefined) 
   
   const router = useRouter()
@@ -27,8 +25,8 @@ export default function LoginPage() {
     setError('')
 
     if (isSignUp) {
-      // 3. Pass the captchaToken in the options for signup
-      const { error } = await supabase().auth.signUp({ 
+      // FIXED: removed the () after supabase
+      const { error } = await supabase.auth.signUp({ 
         email, 
         password,
         options: { captchaToken } 
@@ -39,8 +37,8 @@ export default function LoginPage() {
         setIsSignUp(false)
       }
     } else {
-      // 4. Pass the captchaToken in the options for login
-      const { error } = await supabase().auth.signInWithPassword({ 
+      // FIXED: removed the () after supabase
+      const { error } = await supabase.auth.signInWithPassword({ 
         email, 
         password,
         options: { captchaToken } 
@@ -53,7 +51,7 @@ export default function LoginPage() {
 
   const handleGoogle = async () => {
     setError('')
-    const { error } = await supabase().auth.signInWithOAuth({
+    const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
         redirectTo: `${window.location.origin}/auth/callback`
@@ -67,7 +65,7 @@ export default function LoginPage() {
       setError('Enter your email below first.')
       return
     }
-    const { error } = await supabase().auth.resend({ type: 'signup', email })
+    const { error } = await supabase.auth.resend({ type: 'signup', email })
     setError(error ? error.message : 'Account created! A new confirmation email was sent. Check your inbox and spam folder.')
   }
 
@@ -115,7 +113,7 @@ export default function LoginPage() {
               <div className="p-3 text-sm bg-red-500/10 text-red-500 rounded-lg">
                 {error}
                 {error.toLowerCase().includes('not confirmed') && (
-                  <button onClick={handleResend} className="text-[var(--color-gold)] block ml-1 font-semibold">
+                  <button type="button" onClick={handleResend} className="text-[var(--color-gold)] block ml-1 font-semibold">
                     Resend confirmation email
                   </button>
                 )}
@@ -157,7 +155,7 @@ export default function LoginPage() {
               </div>
             </div>
 
-            {/* 5. Add the Turnstile Widget here, right above the submit button */}
+            {/* Turnstile Widget */}
             <div className="flex justify-center my-2">
               <Turnstile
                 siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
@@ -168,7 +166,7 @@ export default function LoginPage() {
 
             <Button
               type="submit"
-              disabled={loading || !captchaToken} // 6. Disable button until CAPTCHA is solved
+              disabled={loading || !captchaToken}
               className="w-full bg-[var(--color-gold)] hover:bg-[var(--color-gold)]/90 text-[var(--color-surface)] font-semibold py-2.5 rounded-lg transition-all flex items-center justify-center gap-2"
             >
               {loading ? (
@@ -199,11 +197,12 @@ export default function LoginPage() {
               onClick={handleGoogle}
               className="w-full bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text)] hover:bg-[var(--color-border)] transition-colors font-semibold py-2.5 rounded-lg flex items-center justify-center gap-2"
             >
+              {/* Official Multi-colored Google Logo SVG */}
               <svg className="w-5 h-5" viewBox="0 0 24 24">
-                <path
-                  fill="#4285F4"
-                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12V15.5h5.92c-.25 1.37-1.03 2.53-2.2 3.3-1.03.68-2.37 1.1-3.72 1.1-2.88 0-5.33-1.95-6.2-4.57-.16-.5-.25-1.03-.25-1.58s.09-1.08.25-1.58C6.68 6.6 9.13 4.65 12 4.65c1.55 0 2.95.55 4.04 1.45l1.7.7.7-1.7c-1.35-1.15-3.4-1.85-5.74-1.85-3.73 0-6.9 2.22-8.4 5.45-.58 1.25-.9 2.62-.9 4.05s0.32 2.8.9 4.05c2.5 3.23 5.67 5.45 9.4 5.45 2.7 0 5-.9 6.65-2.45 1.8-1.7 2.85-4.2 2.85-7.05z"
-                />
+                <path fill="#EA4335" d="M12 5.04c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 1.73 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.87 6.16-4.87z"/>
+                <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09L2.18 7.07C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/>
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.86-3c-1.08.72-2.45 1.16-3.42 1.16-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
               </svg>
               Continue with Google
             </Button>
@@ -212,10 +211,11 @@ export default function LoginPage() {
           {/* Toggle Sign Up / Log In */}
           <div className="text-center mt-6">
             <button
+              type="button"
               onClick={() => {
                 setIsSignUp(!isSignUp)
                 setError('')
-                setCaptchaToken(undefined) // Reset CAPTCHA when switching modes
+                setCaptchaToken(undefined)
               }}
               className="text-[var(--color-text-muted)] hover:text-[var(--color-gold)] transition-colors text-sm font-medium"
             >
